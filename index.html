@@ -517,6 +517,39 @@ h2.sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(9
 .own-pos.p1 { color: var(--gold2); text-shadow: 0 0 20px rgba(240,207,106,.6); } .own-pos.p2 { color: #dfe7f1; } .own-pos.p3 { color: #e0a070; }
 .own-prize { text-align: right; } .own-prize b { font-size: 22px; }
 
+/* 出走馬紹介 */
+.rv-intro { position: absolute; left: 50%; bottom: 150px; transform: translate(-50%, 16px); opacity: 0; width: min(440px, 92%); padding: 12px 16px; border-radius: 14px;
+  background: linear-gradient(135deg, rgba(10, 26, 50, .94), rgba(6, 16, 30, .94)); border: 1px solid rgba(212, 175, 55, .6); box-shadow: 0 12px 40px rgba(0,0,0,.55);
+  pointer-events: none; transition: opacity .3s, transform .3s; z-index: 14; }
+.rv-intro.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; cursor: pointer; animation: riIn .35s ease; }
+@keyframes riIn { from { opacity: 0; transform: translate(-40%, 0); } to { opacity: 1; transform: translate(-50%, 0); } }
+.ri-top { display: flex; gap: 12px; align-items: center; }
+.num-chip.big { min-width: 44px; height: 44px; font-size: 24px; border-radius: 9px; }
+.ri-name { display: flex; flex-direction: column; min-width: 0; }
+.ri-name b { font-family: var(--serif); font-size: 22px; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ri-name span { font-size: 12px; color: var(--muted); } .ri-name i { color: var(--gold2); font-style: normal; }
+.ri-tags { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 8px; font-size: 13px; }
+.ri-odds { font-weight: 800; color: var(--gold2); }
+.ri-prog { margin-top: 6px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+.ri-skip { font-size: 11px; color: var(--muted); }
+.rv-intro.opening { text-align: center; }
+.ri-race { font-family: var(--serif); font-size: 20px; font-weight: 900; color: var(--gold2); }
+.ri-sub { font-size: 13px; letter-spacing: .3em; margin: 2px 0 4px; }
+.set-select { max-width: min(320px, 70vw); background: rgba(0,0,0,.35); color: var(--ivory); border: 1px solid rgba(212,175,55,.5); border-radius: 8px; padding: 8px; font-family: inherit; font-size: 14px; }
+@media (max-width: 760px) { .rv-intro { bottom: 168px; } .ri-name b { font-size: 19px; } }
+@media (max-height: 480px) and (orientation: landscape) { .rv-intro { bottom: 112px; padding: 8px 12px; } }
+
+/* VOICEVOX */
+.vv-box { margin: 14px 0 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(94, 230, 163, .35); background: rgba(60, 207, 142, .06); }
+.vv-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px; }
+.vv-head b { color: #9be3b5; }
+.set-input { flex: 1; min-width: 180px; max-width: 280px; background: rgba(0,0,0,.35); color: var(--ivory); border: 1px solid rgba(212,175,55,.5); border-radius: 8px; padding: 8px; font-family: inherit; font-size: 14px; }
+.vv-status { line-height: 1.7; margin: 4px 0; }
+.vv-status.ok { color: #5ee6a3; } .vv-status.warn { color: #ffd36a; } .vv-status.err { color: #ff9a9a; }
+.vv-copy { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.vv-copy code { background: rgba(0,0,0,.4); padding: 4px 8px; border-radius: 6px; color: #fff; word-break: break-all; }
+.rv-credit { position: absolute; right: 10px; top: 46px; font-size: 10px; color: rgba(255,255,255,.75); text-shadow: 0 1px 2px #000; pointer-events: none; }
+
 </style>
 </head>
 <body>
@@ -1530,7 +1563,7 @@ h2.sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(9
       stats: defaultStats(),
       settings: {
         master: 0.8, bgm: 0.5, se: 0.8, mute: false,
-        quality: 'high', defaultSpeed: 1, camera: 'auto', labels: true, slowmo: true, slowCam: 'auto', voice: true, voiceRate: 1.1,
+        quality: 'high', defaultSpeed: 1, camera: 'auto', labels: true, slowmo: true, slowCam: 'auto', voice: true, voiceRate: 1.0, voiceName: '', intro: true, vvOn: false, vvHost: 'http://127.0.0.1:50021', vvSpeaker: '', vvSpeakerLabel: '', vvChar: '', vvSpeed: 1.1,
       },
       unlocked: ['suirei'],
       achievements: {},
@@ -2438,41 +2471,169 @@ h2.sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(9
     bgm: { timer: null, step: 0, next: 0, kind: null },
 
     // ---- 実況の読み上げ（ブラウザ内蔵の音声合成。端末に日本語音声が無ければ無音で続行）----
-    voiceOn: true, voiceRate: 1.1, jaVoice: null, speechOk: false,
+    voiceOn: true, voiceRate: 1.0, voiceName: '', jaVoice: null, speechOk: false, voices: [],
+    // 声の自然さで並べ替える（ニューラル音声・高品質音声を優先）
+    voiceScore(v) {
+      const n = v.name || '';
+      let sc = 0;
+      if (/Natural|Neural|Online/i.test(n)) sc += 60;           // Edge / Windows のニューラル音声
+      if (/Premium|Enhanced|拡張|プレミアム/i.test(n)) sc += 50;  // iOS / macOS の高品質音声
+      if (/Siri/i.test(n)) sc += 45;
+      if (/Google/i.test(n)) sc += 30;                          // Chrome / Android
+      if (/Nanami|Keita|Aoi|Daichi|Mayu|Naoki|Shiori/i.test(n)) sc += 15;
+      if (/Kyoko|Otoya|O-ren|Hattori/i.test(n)) sc += 10;
+      if (/Ayumi|Haruka|Ichiro|Sayaka/i.test(n)) sc -= 10;     // 旧世代の音声
+      if (!v.localService) sc += 5;
+      return sc;
+    },
     initSpeech() {
       const ss = G.speechSynthesis;
       if (!ss || typeof G.SpeechSynthesisUtterance !== 'function') return;
       this.speechOk = true;
       const pick = () => {
-        const vs = ss.getVoices() || [];
-        this.jaVoice = vs.find((v) => /ja[-_]JP/i.test(v.lang) && /Kyoko|Otoya|Google|Microsoft|Nanami|Keita/i.test(v.name)) || vs.find((v) => /^ja/i.test(v.lang)) || null;
+        const vs = (ss.getVoices() || []).filter((v) => /^ja/i.test(v.lang) || /Japanese|日本/i.test(v.name));
+        vs.sort((x, y) => this.voiceScore(y) - this.voiceScore(x));
+        this.voices = vs;
+        this.jaVoice = (this.voiceName && vs.find((v) => v.name === this.voiceName)) || vs[0] || null;
+        if (this.onVoices) this.onVoices(vs);
       };
+      this._pickVoice = pick;
       pick();
       if (ss.addEventListener) ss.addEventListener('voiceschanged', pick);
+      else ss.onvoiceschanged = pick;
+    },
+    // 読みやすい日本語に整える（記号・単位・間の取り方）
+    // 読み間違えやすい競馬用語は、読み上げ用だけひらがなに置き換える（画面の表示はそのまま）
+    READINGS: [
+      ['先行力', 'せんこうりょく'], ['先行策', 'せんこうさく'], ['先行タイプ', 'せんこうタイプ'], ['先行', 'せんこう'],
+      ['末脚', 'すえあし'], ['好位', 'こうい'], ['好気配', 'こうけはい'], ['気配', 'けはい'], ['上々', 'じょうじょう'],
+      ['逃げ馬', 'にげうま'], ['差し馬', 'さしうま'], ['追い込み馬', 'おいこみうま'], ['大外', 'おおそと'],
+      ['馬場状態', 'ばばじょうたい'], ['稍重', 'ややおも'], ['不良', 'ふりょう'], ['馬場', 'ばば'], ['道悪', 'みちわる'], ['渋った', 'しぶった'],
+      ['向こう正面', 'むこうじょうめん'], ['4コーナー', 'よんコーナー'], ['3コーナー', 'さんコーナー'],
+      ['2コーナー', 'にコーナー'], ['1コーナー', 'いちコーナー'], ['出遅れ', 'でおくれ'], ['隊列', 'たいれつ'],
+      ['馬身', 'ばしん'], ['一気', 'いっき'], ['割引', 'わりびき'], ['発汗', 'はっかん'], ['手綱', 'たづな'],
+      ['競馬場', 'けいばじょう'], ['写真判定', 'しゃしんはんてい'], ['先手', 'せんて'], ['愛馬', 'あいば'],
+    ],
+    normalize(text) {
+      let t = String(text);
+      // 長い語から置き換える（「競馬場」の中の「馬場」を先に置き換えないように）
+      if (!this._rd) this._rd = this.READINGS.slice().sort((x, y) => y[0].length - x[0].length);
+      this._rd.forEach(([k, v]) => { t = t.split(k).join(v); });
+      return t
+        .replace(/(\d+)番 /g, '$1番、')
+        .replace(/(\d+)m(?![a-zA-Z])/g, '$1メートル')
+        .replace(/[「」『』（）()]/g, '、')
+        .replace(/★/g, '')
+        .replace(/！/g, '！ ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    },
+    isSpeaking() {
+      if (RRG.voicevox && RRG.voicevox.isSpeaking()) return true;
+      if (this._pending) return true;
+      try { return !!(G.speechSynthesis && (G.speechSynthesis.speaking || G.speechSynthesis.pending)); } catch (e) { return false; }
     },
     // prio: 2=必ず読む（スタート・ゴール等）、1=通常、0=手が空いていれば
-    speak(text, prio) {
-      if (!this.speechOk || !this.voiceOn || this.vol.mute || !text) return;
+    // 名前から最新の声オブジェクトを取り直す（一覧が読み直されると古いオブジェクトでは鳴らないブラウザがある）
+    currentVoice() {
+      const ss = G.speechSynthesis;
+      const all = (ss.getVoices() || []).filter((v) => /^ja/i.test(v.lang) || /Japanese|日本/i.test(v.name));
+      const ok = all.filter((v) => !this.failedVoices[v.name]);
+      ok.sort((x, y) => this.voiceScore(y) - this.voiceScore(x));
+      if (this.voiceName && !this.failedVoices[this.voiceName]) {
+        const v = ok.find((x) => x.name === this.voiceName);
+        if (v) return v;
+      }
+      return ok[0] || null;
+    },
+    failedVoices: {},
+    // prio: 2=必ず読む（スタート・ゴール等）、1=通常、0=手が空いていれば
+    normalizeVV(text) { return this.normalize(text).replace(/！ /g, '！'); },
+    speak(text, prio, opt) {
+      if (!this.voiceOn || this.vol.mute || !text) return false;
+      const vv = RRG.voicevox;
+      prio = prio == null ? 1 : prio;
+      if (vv && vv.usable()) {
+        if (this.isSpeaking()) {
+          if (prio === 0) return false;
+          if (prio === 1 && this._curPrio === 2 && !(opt && opt.force)) return false;
+        }
+        this._webStop();
+        this._curPrio = prio;
+        return vv.speak(text, prio, (e) => {
+          if (this.onVVFail) this.onVVFail(e);
+          this._webSpeak(text, prio, opt);
+        });
+      }
+      return this._webSpeak(text, prio, opt);
+    },
+    _webSpeak(text, prio, opt) {
+      if (!this.speechOk || !this.voiceOn || this.vol.mute || !text) return false;
       const ss = G.speechSynthesis;
       prio = prio == null ? 1 : prio;
+      opt = opt || {};
       try {
+        let delay = 0;
         if (ss.speaking || ss.pending) {
-          if (prio === 0) return;
-          if (prio === 1 && this._curPrio === 2) return;
+          if (prio === 0) return false;
+          if (prio === 1 && this._curPrio === 2 && !opt.force) return false;
           ss.cancel();
+          delay = 80; // cancel 直後に speak すると無音になるブラウザ（Edge のオンライン音声など）があるため少し待つ
         }
-        const u = new G.SpeechSynthesisUtterance(text.replace(/番 /g, '番、'));
-        u.lang = 'ja-JP';
-        if (this.jaVoice) u.voice = this.jaVoice;
-        u.rate = this.voiceRate * (prio === 2 ? 1.05 : 1);
-        u.pitch = 1.05;
-        u.volume = Math.min(1, this.vol.master * 1.1);
+        const id = (this._spkId = (this._spkId || 0) + 1);
         this._curPrio = prio;
-        u.onend = () => { this._curPrio = -1; };
-        ss.speak(u);
-      } catch (e) { /* 読み上げ非対応 */ }
+        this._pending = true;
+        const go = () => { if (this._spkId === id) this._speakNow(text, prio, opt, id, 0); };
+        if (delay) setTimeout(go, delay); else go();
+        return true;
+      } catch (e) { return false; /* 読み上げ非対応 */ }
     },
-    stopSpeak() { try { if (G.speechSynthesis) G.speechSynthesis.cancel(); } catch (e) { /* */ } this._curPrio = -1; },
+    _speakNow(text, prio, opt, id, attempt) {
+      const ss = G.speechSynthesis;
+      const voice = this.currentVoice();
+      const online = voice && !voice.localService;
+      const parts = this.normalize(text).split(/(?<=[。！？!?])\s*/).filter((x) => x.trim());
+      let started = false, failed = false;
+      const fail = (why) => {
+        if (failed || this._spkId !== id) return;
+        failed = true;
+        // この声は鳴らなかった → 今回のセッションでは使わず、別の声で読み直す
+        if (voice) {
+          this.failedVoices[voice.name] = why || 'error';
+          if (this.onVoiceFail) this.onVoiceFail(voice.name, why);
+        }
+        try { ss.cancel(); } catch (e) { /* */ }
+        if (attempt < 2) setTimeout(() => { if (this._spkId === id) this._speakNow(text, prio, opt, id, attempt + 1); }, 80);
+        else { this._pending = false; this._curPrio = -1; }
+      };
+      this._utts = []; // 参照を保持（途中で破棄されてイベントが来なくなるのを防ぐ）
+      parts.forEach((t, i) => {
+        const u = new G.SpeechSynthesisUtterance(t);
+        u.lang = (voice && voice.lang) || 'ja-JP';
+        if (voice) u.voice = voice;
+        const hot = prio === 2;
+        // オンライン（ニューラル）音声は声の高さ指定で失敗することがあるため 1.0 固定、速さも控えめな範囲に
+        const rate = this.voiceRate * (hot ? 1.08 : 1) * (opt.rate || 1);
+        u.rate = online ? Math.max(0.7, Math.min(1.5, rate)) : rate;
+        u.pitch = online ? 1 : (hot ? 1.12 : (opt.pitch || 1.0));
+        u.volume = Math.min(1, Math.max(0.05, this.vol.master * 1.1));
+        u.onstart = () => { started = true; this._pending = false; };
+        u.onerror = (e) => {
+          const err = e && e.error;
+          if (err === 'interrupted' || err === 'canceled') return; // こちらで止めた場合
+          fail(err || 'error');
+        };
+        if (i === parts.length - 1) u.onend = () => { if (this._spkId === id) { this._curPrio = -1; this._pending = false; } };
+        this._utts.push(u);
+        ss.speak(u);
+      });
+      // 開始の合図が来なければ（無音のまま止まっている）別の声に切り替える
+      setTimeout(() => {
+        if (!started && !failed && this._spkId === id && voice) fail(online ? 'no-start-online' : 'no-start');
+      }, online ? 3500 : 2500);
+    },
+    stopSpeak() { if (RRG.voicevox) RRG.voicevox.stop(); this._webStop(); },
+    _webStop() { this._spkId = (this._spkId || 0) + 1; this._pending = false; try { if (G.speechSynthesis) G.speechSynthesis.cancel(); } catch (e) { /* */ } this._curPrio = -1; },
 
     unlock() {
       // iOS では最初のタップ中に一度話させると、以降の読み上げが可能になる
@@ -2511,6 +2672,7 @@ h2.sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(9
       Object.assign(this.vol, v);
       if (v.voice != null) this.voiceOn = !!v.voice;
       if (v.voiceRate) this.voiceRate = v.voiceRate;
+      if (v.voiceName != null && v.voiceName !== this.voiceName) { this.voiceName = v.voiceName; delete this.failedVoices[v.voiceName]; if (this._pickVoice) this._pickVoice(); }
       if (this.vol.mute) this.stopSpeak();
       this.apply();
     },
@@ -2714,6 +2876,155 @@ h2.sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(9
 
   Audio.initSpeech();
   RRG.audio = Audio;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+  <script>
+/* js/voicevox.js */
+/* voicevox.js — VOICEVOX（パソコンで起動中の音声合成エンジン）で実況を読み上げる
+ * ゲームから http://127.0.0.1:50021 の VOICEVOX ENGINE API を呼び出し、返ってきた音声を Web Audio で再生する。
+ * 接続できないときは audio.js が端末内蔵の音声合成に切り替える。
+ */
+(function (G) {
+  'use strict';
+  const RRG = G.RRG = G.RRG || {};
+
+  const VV = {
+    host: 'http://127.0.0.1:50021',
+    speaker: null,          // スタイルID
+    speakerLabel: '',       // 例: ずんだもん（ノーマル）
+    charName: '',           // 例: ずんだもん（クレジット表記用）
+    speed: 1.1,
+    on: false,
+    ready: false,           // 接続確認済み
+    downUntil: 0,           // 失敗後しばらくは使わない
+    speakers: [],
+    cache: new Map(),
+    queue: [],
+    playing: null,
+    reqId: 0,
+    pendingCount: 0,
+
+    configure(s) {
+      this.on = !!s.vvOn;
+      if (s.vvHost) this.host = String(s.vvHost).replace(/\/+$/, '');
+      if (s.vvSpeaker != null && s.vvSpeaker !== '') this.speaker = Number(s.vvSpeaker);
+      this.speakerLabel = s.vvSpeakerLabel || '';
+      this.charName = s.vvChar || '';
+      if (s.vvSpeed) this.speed = Number(s.vvSpeed);
+    },
+    usable() { return this.on && this.ready && this.speaker != null && Date.now() > this.downUntil && RRG.audio.ok; },
+
+    async fetchT(url, opt, ms) {
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      const t = ctl ? setTimeout(() => ctl.abort(), ms || 6000) : null;
+      try { return await fetch(url, Object.assign({}, opt || {}, ctl ? { signal: ctl.signal } : {})); }
+      finally { if (t) clearTimeout(t); }
+    },
+
+    // 接続テスト: 成功なら話者一覧を返す。失敗なら原因の見当を返す
+    async test() {
+      const origin = location.origin;
+      try {
+        const r = await this.fetchT(this.host + '/version', {}, 5000);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const ver = (await r.text()).replace(/"/g, '');
+        const sp = await (await this.fetchT(this.host + '/speakers', {}, 8000)).json();
+        this.speakers = sp.map((c) => ({ name: c.name, styles: (c.styles || []).filter((st) => !st.type || st.type === 'talk').map((st) => ({ name: st.name, id: st.id })) })).filter((c) => c.styles.length);
+        this.ready = true;
+        this.downUntil = 0;
+        return { ok: true, version: ver, speakers: this.speakers };
+      } catch (e) {
+        this.ready = false;
+        // CORS で止められているのか、起動していないのかを見分ける（no-cors なら CORS に関係なく届くか分かる）
+        let reachable = false;
+        try { await this.fetchT(this.host + '/version', { mode: 'no-cors' }, 4000); reachable = true; } catch (e2) { reachable = false; }
+        if (origin === 'null' || location.protocol === 'file:') return { ok: false, reason: 'file', origin };
+        if (reachable) return { ok: false, reason: 'cors', origin };
+        return { ok: false, reason: 'down', origin };
+      }
+    },
+
+    // 1文を音声データにする（同じ文は使い回す）
+    synth(text, hot) {
+      const key = this.speaker + '|' + this.speed + '|' + (hot ? 1 : 0) + '|' + text;
+      if (this.cache.has(key)) return this.cache.get(key);
+      const sp = this.speaker;
+      const p = (async () => {
+        const q = await this.fetchT(this.host + '/audio_query?speaker=' + sp + '&text=' + encodeURIComponent(text), { method: 'POST' }, 10000);
+        if (!q.ok) throw new Error('audio_query ' + q.status);
+        const query = await q.json();
+        query.speedScale = this.speed * (hot ? 1.1 : 1);
+        query.intonationScale = hot ? 1.35 : 1.15;
+        query.pitchScale = hot ? 0.03 : 0;
+        query.volumeScale = 1.2;
+        query.prePhonemeLength = 0.05;
+        query.postPhonemeLength = 0.12;
+        const w = await this.fetchT(this.host + '/synthesis?speaker=' + sp, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query) }, 20000);
+        if (!w.ok) throw new Error('synthesis ' + w.status);
+        const buf = await w.arrayBuffer();
+        return await new Promise((res, rej) => RRG.audio.ctx.decodeAudioData(buf, res, rej));
+      })();
+      p.catch(() => this.cache.delete(key));
+      this.cache.set(key, p);
+      if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value);
+      return p;
+    },
+    prefetch(texts) {
+      if (!this.usable()) return;
+      // 同時にたくさん頼むとエンジンが重くなるので、順番に作っておく
+      let chain = Promise.resolve();
+      texts.forEach((t) => { this.split(t).forEach((s) => { chain = chain.then(() => this.synth(s, false)).catch(() => {}); }); });
+    },
+    split(text) {
+      return RRG.audio.normalizeVV(text).split(/(?<=[。！？!?])\s*/).filter((x) => x.trim());
+    },
+
+    isSpeaking() { return !!this.playing || this.pendingCount > 0; },
+    stop() {
+      this.reqId++;
+      this.pendingCount = 0;
+      if (this.playing) { try { this.playing.stop(); } catch (e) { /* */ } this.playing = null; }
+    },
+    // 読み上げ。失敗したら false を返す（呼び出し側が内蔵音声に切り替える）
+    speak(text, prio, onFail) {
+      const id = ++this.reqId;
+      if (this.playing) { try { this.playing.stop(); } catch (e) { /* */ } this.playing = null; }
+      const parts = this.split(text);
+      const hot = prio === 2;
+      const bufs = parts.map((s) => this.synth(s, hot));
+      this.pendingCount = parts.length;
+      const ctx = RRG.audio.ctx;
+      const playAt = (i) => {
+        if (id !== this.reqId) return;
+        if (i >= bufs.length) { this.pendingCount = 0; return; }
+        bufs[i].then((b) => {
+          if (id !== this.reqId) return;
+          const src = ctx.createBufferSource();
+          src.buffer = b;
+          const g = ctx.createGain();
+          g.gain.value = 1.0;
+          src.connect(g); g.connect(RRG.audio.nodes.master);
+          this.playing = src;
+          src.onended = () => {
+            if (this.playing === src) this.playing = null;
+            this.pendingCount = Math.max(0, parts.length - i - 1);
+            playAt(i + 1);
+          };
+          src.start();
+        }).catch((e) => {
+          if (id !== this.reqId) return;
+          this.pendingCount = 0;
+          this.downUntil = Date.now() + 30000; // 30秒は内蔵音声で続ける
+          if (onFail) onFail(e);
+        });
+      };
+      playAt(0);
+      return true;
+    },
+  };
+
+  RRG.voicevox = VV;
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -4079,12 +4390,15 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
     // 画面下部はひとまとまり（実況→進行バー→ボタン）で積み重ね、端末の大きさに関係なく重ならないようにする
     const dock = this.dock = el('div', 'rv-dock', hud);
     this.commentEl = el('div', 'rv-comment', dock);
+    this.creditEl = el('div', 'rv-credit', hud);
     const prog = el('div', 'rv-progress', dock);
     el('span', 'rv-pl', prog, 'S');
     this.barEl = el('div', 'rv-bar', prog);
     this.fillEl = el('div', 'rv-fill', this.barEl);
     el('span', 'rv-pl', prog, 'G');
     this.bannerEl = el('div', 'rv-banner', hud);
+    this.introEl = el('div', 'rv-intro', hud);
+    this.introEl.addEventListener('click', () => this.endPresent());
     this.slowEl = el('div', 'rv-slow', hud, 'SLOW');
     this.boardEl = el('div', 'rv-board', hud);
     const ctr = this.controls = el('div', 'rv-controls', dock);
@@ -4245,15 +4559,108 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
     this.screenT = 0;
     this.boardEl.className = 'rv-board';
     this.boardEl.innerHTML = '';
-    this.banner('まもなく発走', 'info', 3.2);
     this.talk = {};
-    const wx = this.weather, gg = RRG.data.GOINGS[race.going || 0];
-    this.comment(this.venue.name + '、第' + race.no + 'レース ' + race.name + '。天候' + wx.name + '、馬場は' + gg.name + '。' + this.runners.length + '頭がゲートに向かいます。', 1);
     this.cam = null;
     this.resize();
+    this.creditEl.textContent = RRG.voicevox && RRG.voicevox.usable() && RRG.voicevox.charName ? 'VOICEVOX:' + RRG.voicevox.charName : '';
+    this.introEl.className = 'rv-intro';
+    // 出走馬紹介 → ファンファーレ・ゲートイン → スタート
+    this.introLines = settings.intro !== false ? this.buildIntro() : null;
+    if (this.introLines && RRG.voicevox) RRG.voicevox.prefetch(this.introLines.map((l) => l.text));
+    if (this.introLines) {
+      this.state = 'present';
+      if (this.stadium) this.stadium.gateVisible = false;
+      this.pres = { i: -2, t: 0 };
+      this.nextPresent();
+    } else this.beginGateIn();
+    RRG.audio.setCrowd(0.25);
+  };
+
+  // ---------- 出走馬紹介 ----------
+  RaceView.prototype.buildIntro = function () {
+    const race = this.race, od = race.odds || {}, going = race.going || 0;
+    const STY = {
+      '逃げ': ['スタートを決めてハナを主張したい逃げ馬です', '持ち前の先行力で、逃げの手に出そうです', 'マイペースの逃げに持ち込めるかが鍵です'],
+      '先行': ['好位から運ぶ先行タイプです', '前のポジションで流れに乗りたいところ', '安定した先行力が持ち味です'],
+      '差し': ['中団から末脚を伸ばす差し馬です', '直線での切れ味が武器です', '脚をためて、終いに懸けます'],
+      '追込': ['後方からの一気が持ち味の追い込み馬です', '展開が向けば、大外からまとめて差し切ります', '最後方から、豪快な末脚に懸けます'],
+    };
+    const CND = {
+      '2': ['パドックでは抜群の気配でした', '仕上がりは万全、気配は絶好です'],
+      '1': ['落ち着きがあって、好気配です', '状態は上向き、雰囲気は上々です'],
+      '0': ['状態は平行線といったところ', 'いつも通りの雰囲気です'],
+      '-1': ['少しイレ込み気味なのが気になります', 'やや気合いが乗りすぎているでしょうか'],
+      '-2': ['発汗が目立ち、落ち着きを欠いていました', '今日は気配がひと息です'],
+    };
+    const lines = [];
+    const wx = this.weather, gg = RRG.data.GOINGS[going];
+    lines.push({ opening: true, text: this.venue.name + '、第' + race.no + 'レース、' + race.name + '。天候は' + wx.name + '、馬場状態は' + gg.name + '。出走' + this.runners.length + '頭をご紹介します。' });
+    this.runners.slice().sort((a, b) => a.num - b.num).forEach((r) => {
+      const rng = U.RNG(U.hashSeed(race.seed, 'intro', r.num));
+      const ru = race.runners.find((x) => x.num === r.num);
+      const h = r.h, pop = od.popularity ? od.popularity[r.num] : 0;
+      const cv = String(ru.condView || 0);
+      const own = race.own && race.ownNum === r.num;
+      let head = r.num + '番、' + r.name + '。';
+      if (own) head += 'あなたの愛馬です。';
+      else if (pop === 1) head += '1番人気に推されました。';
+      else if (pop && pop <= 3) head += pop + '番人気。';
+      let body = rng.pick(STY[h.style] || STY['先行']) + '。' + rng.pick(CND[cv]) + '。';
+      if (going >= 2 && h.mud === 'A') body += 'この重い馬場は得意です。';
+      else if (going >= 2 && h.mud === 'D') body += '渋った馬場は割引が必要です。';
+      lines.push({ num: r.num, r, ru, pop, own, cv, text: head + body });
+    });
+    return lines;
+  };
+  RaceView.prototype.nextPresent = function () {
+    const P = this.pres;
+    P.i++;
+    P.t = 0;
+    const L = this.introLines[P.i + 1];
+    if (!L) { this.endPresent(); return; }
+    P.cur = L;
+    this.comment(L.text, -1);
+    P.spoke = this.speed === 1 && !this.paused ? RRG.audio.speak(L.text, 1, { force: true, rate: 1.04 }) : false;
+    // 読み上げが無いときの表示時間
+    P.dur = this.speed > 1 ? 1.1 : Math.min(6, 1.6 + L.text.length * 0.075);
+    if (L.opening) {
+      this.introEl.className = 'rv-intro show opening';
+      this.introEl.innerHTML = '<div class="ri-race">' + U.escapeHtml(this.venue.short + ' ' + this.race.no + 'R ' + this.race.name) + '</div><div class="ri-sub">出走馬紹介</div><div class="ri-skip">タップで紹介をスキップ</div>';
+      return;
+    }
+    const r = L.r, cv = RRG.data.COND[L.cv];
+    const od = this.race.odds || {};
+    this.introEl.className = 'rv-intro show';
+    this.introEl.innerHTML = '<div class="ri-top"><span class="num-chip big" style="background:' + r.wk.color + ';color:' + r.wk.text + '">' + r.num + '</span>' +
+      '<div class="ri-name"><b>' + U.escapeHtml(r.name) + '</b><span>' + U.escapeHtml(r.h.jockey) + (L.own ? ' ・ <i>🐴 愛馬</i>' : '') + '</span></div></div>' +
+      '<div class="ri-tags"><span class="style-tag ' + r.h.style + '">' + r.h.style + '</span><span class="cond-mark c' + L.cv + '">' + cv.mark + '</span><span>' + cv.label + '</span>' +
+      (L.pop ? '<span>' + L.pop + '番人気</span><span class="ri-odds">' + U.fmtOdds(od.tansho[r.num]) + '倍</span>' : '') + '</div>' +
+      '<div class="ri-prog">' + (P.i + 1) + ' / ' + (this.introLines.length - 1) + '　<span class="ri-skip">タップでスキップ</span></div>';
+  };
+  RaceView.prototype.updatePresent = function (dtReal) {
+    const P = this.pres;
+    if (!P || this.paused) return;
+    P.t += dtReal;
+    const minT = this.speed > 1 ? 0.6 : 1.2;
+    const done = P.spoke ? (P.t > minT && !RRG.audio.isSpeaking()) || P.t > 12 : P.t > P.dur;
+    if (done) this.nextPresent();
+  };
+  RaceView.prototype.endPresent = function () {
+    if (this.state !== 'present') return;
+    RRG.audio.stopSpeak();
+    this.introEl.className = 'rv-intro';
+    this.cam = null;
+    this.beginGateIn();
+  };
+  RaceView.prototype.beginGateIn = function () {
+    const race = this.race;
+    this.state = 'intro';
+    this.introT = 0;
+    if (this.stadium) this.stadium.gateVisible = true;
+    this.banner('まもなく発走', 'info', 3.2);
+    this.comment(this.introLines ? '各馬、ゲートに向かいます。' : this.venue.name + '、第' + race.no + 'レース ' + race.name + '。' + this.runners.length + '頭がゲートに向かいます。', 1);
     const dur = RRG.audio.fanfare(race.grade === 'G1' || race.grade === 'G2');
     this.introDur = Math.max(4.6, (dur || 0) + 0.8);
-    RRG.audio.setCrowd(0.25);
   };
 
   RaceView.prototype.loadGL = function (quality) {
@@ -4383,6 +4790,7 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
     if (this.done) return;
     RRG.audio.stopSpeak();
     if (this.replay) { this.endReplay(); return; }
+    this.introEl.className = 'rv-intro';
     this.state = 'race';
     this.introT = this.introDur;
     this.t = Math.max(this.t, this.lastFinishT() + 0.1);
@@ -4418,6 +4826,7 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
     // スロー中は観戦速度（1×/2×/4×）に関係なく、一定のスロー速度で再生する
     const rate = this.replay ? this.replay.passes[this.replay.i].rate : this.speed + (this.slowRate - this.speed) * this.slowW;
     const dtGame = this.paused ? 0 : dtReal * rate;
+    if (this.state === 'present') this.updatePresent(dtReal);
     if (this.state === 'intro') {
       this.introT += dtGame;
       if (this.introT >= this.introDur - 1.2 && !this._ready) { this._ready = true; this.banner('ゲートイン完了', 'info', 1.2); this.comment('各馬ゲートイン完了。', 1); }
@@ -4770,6 +5179,18 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
     const P = (s, lane, y) => { const p = C.at(s, lane); return [p.x, y, p.z]; };
     const portrait = aspect < 1;
 
+    if (this.state === 'present') {
+      const L = this.pres && this.pres.cur;
+      if (!L || L.opening) {
+        // スタンドを背にした全景
+        const g = C.at(-1.5, W / 2);
+        return { eye: P(14, -(portrait ? 30 : 22), portrait ? 12 : 8), target: [g.x, 1.2, g.z], fov: portrait ? 0.95 : 0.7 };
+      }
+      const x = snap.find((y) => y.r.num === L.num) || snap[0];
+      const s0 = x.st.s - NOSE, ln = x.st.lane;
+      // 斜め前から、その馬を大きく映す
+      return { eye: P(s0 + (portrait ? 7.5 : 5.5), ln - (portrait ? 3.2 : 2.6), portrait ? 2.3 : 1.9), target: P(s0 + 0.2, ln, 1.35), fov: portrait ? 0.85 : 0.6 };
+    }
     if (this.state === 'intro') {
       // ゲート周りをゆっくり回る
       const k = this.introT / this.introDur;
@@ -4992,8 +5413,8 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
     const D = this.D;
     const run = snap.find((x) => !x.fin);
     const leadS = snap[0].st.s;
-    if (this.state === 'intro') {
-      this.distEl.textContent = '発走前';
+    if (this.state === 'intro' || this.state === 'present') {
+      this.distEl.textContent = this.state === 'present' ? '出走馬紹介' : '発走前';
       this.timeEl.textContent = '0:00.0';
     } else {
       const rem = run ? Math.max(0, D - run.st.s) : 0;
@@ -5009,7 +5430,7 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
       rr.pos.textContent = i + 1;
       let gap;
       if (x.fin) gap = i === 0 ? U.fmtTime(x.r.finishT) : U.marginText(x.r.finishT - snap[i - 1].r.finishT);
-      else if (i === 0 || !run || this.state === 'intro') gap = '';
+      else if (i === 0 || !run || this.state === 'intro' || this.state === 'present') gap = '';
       else {
         const lengths = (snap[0].fin ? D - x.st.s : leadS - x.st.s) / 2.4;
         gap = (snap[0].fin ? '' : '+') + (lengths < 0.1 ? '0.0' : lengths.toFixed(1)) + '身';
@@ -5073,7 +5494,7 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
     const D = this.D, W = this.course.width;
     const lead = snap[0].st.s;
     const run = snap.filter((x) => !x.fin);
-    const focus = this.state === 'intro' ? 0 : (this.leaderFinished ? D : (run.length ? lead - 5 : D));
+    const focus = (this.state === 'intro' || this.state === 'present') ? 0 : (this.leaderFinished ? D : (run.length ? lead - 5 : D));
     this.cam2 = this.cam2 == null ? focus : U.lerp(this.cam2, focus, 0.08);
     // 画面に映す距離（横長なら広く、縦長なら狭く＝馬を大きく）
     const viewM = U.clamp((Wc / Hc) * 24, 18, 46);
@@ -6481,7 +6902,16 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
         '<div class="set-row"><label>馬番ラベル</label>' + seg('labels', [[true, '表示'], [false, '非表示']]) + '</div>' +
         '<div class="set-row"><label>ゴール前スロー演出<div class="small muted" style="font-weight:400">先頭が残り約35mに来てから上位3頭がゴールするまでスロー再生（大接戦ほど遅く）</div></label>' + seg('slowmo', [[true, 'オン'], [false, 'オフ']]) + '</div>' +
         '<div class="set-row"><label>実況の読み上げ<div class="small muted" style="font-weight:400">端末の音声合成で実況をしゃべります（早送り中は重要な場面のみ）</div></label>' + seg('voice', [[true, 'オン'], [false, 'オフ']]) + '</div>' +
-        '<div class="set-row"><label>実況の話す速さ</label>' + seg('voiceRate', [['0.95', 'ゆっくり'], ['1.1', 'ふつう'], ['1.3', '速い']]) + '<button class="btn btn-sm" id="st-voicetest">試しに聞く</button></div>' +
+        '<div class="vv-box"><div class="vv-head"><b>🎙 VOICEVOXの声（パソコン用）</b>' + seg('vvOn', [[false, 'オフ'], [true, 'オン']]) + '</div>' +
+        '<div class="small muted">パソコンでVOICEVOXを起動しておくと、ずんだもん・四国めたんなどの声で実況します。つながらないときは端末の声に戻ります。</div>' +
+        '<div class="set-row"><label>接続先</label><input id="vv-host" class="set-input" value="' + esc(s.vvHost || 'http://127.0.0.1:50021') + '"><button class="btn btn-sm btn-green" id="vv-test">接続テスト</button></div>' +
+        '<div id="vv-status" class="vv-status small"></div>' +
+        '<div class="set-row"><label>キャラクター</label><select id="vv-speaker" class="set-select"><option value="">（接続テスト後に選べます）</option></select><button class="btn btn-sm" id="vv-sample">試しに聞く</button></div>' +
+        '<div class="set-row"><label>話す速さ</label>' + seg('vvSpeed', [['1', 'ゆっくり'], ['1.1', 'ふつう'], ['1.25', '速い']]) + '</div>' +
+        (s.vvChar ? '<div class="small muted">クレジット：VOICEVOX:' + esc(s.vvChar) + '</div>' : '') + '</div>' +
+        '<div class="set-row"><label>実況の声<div class="small muted" style="font-weight:400">端末に入っている日本語音声から選べます。★は自然に聞こえやすい高品質な声です</div></label><select id="st-voicename" class="set-select"></select></div>' +
+        '<div class="set-row"><label>実況の話す速さ</label>' + seg('voiceRate', [['0.9', 'ゆっくり'], ['1', 'ふつう'], ['1.15', '速い']]) + '<button class="btn btn-sm" id="st-voicetest">試しに聞く</button></div>' +
+        '<div class="set-row"><label>出走馬紹介<div class="small muted" style="font-weight:400">レース前に1頭ずつ名前・脚質・気配を紹介（画面タップでスキップ）</div></label>' + seg('intro', [[true, 'オン'], [false, 'オフ']]) + '</div>' +
         (RRG.audio.speechOk ? '' : '<div class="notice info">このブラウザは音声読み上げに対応していないため、実況は文字のみ表示されます。</div>') +
         '<div class="set-row"><label>スロー時のカメラ<div class="small muted" style="font-weight:400">自動切替＝真上から接近を見せ、ゴール直前に真横へ切替</div></label>' + seg('slowCam', [['auto', '自動切替'], ['side', 'ゴール真横'], ['top', 'ゴール真上'], ['none', '切替なし']]) + '</div>' +
         '<h3 style="margin:18px 0 4px;color:var(--gold2)">テスト・データ</h3>' +
@@ -6498,13 +6928,78 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
         let v = b.dataset.val;
         if (v === 'true') v = true; else if (v === 'false') v = false; else if (/^\d+(\.\d+)?$/.test(v)) v = Number(v);
         s[key] = v;
-        RRG.audio.setVolumes(s); g.persist();
+        RRG.audio.setVolumes(s); g.persist(); RRG.voicevox.configure(s);
         RRG.audio.unlock(); RRG.audio.click();
         this.renderSettings();
       })));
       $('#st-voicetest').addEventListener('click', () => {
         RRG.audio.unlock(); RRG.audio.setVolumes(s);
-        RRG.audio.speak('最後の直線に向いた！ 先頭は3番 ルミナスギャラント、外から7番 フロストティアラが伸びてくる！', 2);
+        RRG.audio.speak('5番、ミッドナイトルーン。中団から末脚を伸ばす差し馬です。落ち着きがあって、好気配です。', 1, { force: true, rate: 1.04 });
+        setTimeout(() => RRG.audio.speak('最後の直線に向いた！ 先頭は3番 ルミナスギャラント、外から7番 フロストティアラが伸びてくる！', 2), 9000);
+      });
+      // 声の一覧（端末によって読み込みが遅れることがあるので、届いたら作り直す）
+      const fillVoices = () => {
+        const sel = $('#st-voicename');
+        if (!sel) return;
+        const vs = RRG.audio.voices || [];
+        if (!vs.length) { sel.innerHTML = '<option value="">（日本語音声が見つかりません）</option>'; sel.disabled = true; return; }
+        sel.disabled = false;
+        sel.innerHTML = '<option value="">おまかせ（' + esc(vs[0].name) + '）</option>' +
+          vs.map((v) => '<option value="' + esc(v.name) + '"' + (v.name === s.voiceName ? ' selected' : '') + '>' + (RRG.audio.voiceScore(v) >= 30 ? '★ ' : '') + esc(v.name) + (v.localService ? '' : '（ネット接続）') + (RRG.audio.failedVoices[v.name] ? ' ⚠再生できませんでした' : '') + '</option>').join('');
+      };
+      fillVoices();
+      RRG.audio.onVoices = fillVoices;
+      // ---- VOICEVOX ----
+      const VV = RRG.voicevox;
+      const vvStatus = (html, cls) => { const e = $('#vv-status'); if (e) { e.innerHTML = html; e.className = 'vv-status small ' + (cls || ''); } };
+      const fillSpeakers = () => {
+        const sel = $('#vv-speaker');
+        if (!VV.speakers.length) return;
+        sel.innerHTML = VV.speakers.map((c) => '<optgroup label="' + esc(c.name) + '">' + c.styles.map((st) => '<option value="' + st.id + '" data-char="' + esc(c.name) + '" data-label="' + esc(c.name + '（' + st.name + '）') + '"' + (String(st.id) === String(s.vvSpeaker) ? ' selected' : '') + '>' + esc(c.name + '（' + st.name + '）') + '</option>').join('') + '</optgroup>').join('');
+        if (s.vvSpeaker === '' || s.vvSpeaker == null) {
+          // 初期値: ずんだもん（ノーマル）があれば選ぶ
+          const z = [...sel.options].find((o) => /ずんだもん（ノーマル）/.test(o.dataset.label)) || sel.options[0];
+          if (z) { z.selected = true; s.vvSpeaker = Number(z.value); s.vvSpeakerLabel = z.dataset.label; s.vvChar = z.dataset.char; g.persist(); VV.configure(s); }
+        }
+      };
+      const runTest = () => {
+        s.vvHost = $('#vv-host').value.trim().replace(/\/+$/, '') || 'http://127.0.0.1:50021';
+        g.persist(); VV.configure(s);
+        vvStatus('接続しています…');
+        VV.test().then((r) => {
+          if (r.ok) {
+            vvStatus('✅ 接続できました（VOICEVOX ' + esc(r.version) + '・' + r.speakers.length + 'キャラクター）', 'ok');
+            fillSpeakers();
+          } else if (r.reason === 'cors') {
+            vvStatus('⚠ VOICEVOXは起動していますが、このページからの接続が許可されていません。<br>ブラウザで <b>' + esc(VV.host) + '/setting</b> を開き、「Allow Origin」に次のアドレスを入力して保存し、VOICEVOXを再起動してください。<div class="vv-copy"><code>' + esc(r.origin) + '</code><button class="btn btn-sm" id="vv-copy">コピー</button></div>', 'warn');
+            const cb = $('#vv-copy'); if (cb) cb.addEventListener('click', () => { try { navigator.clipboard.writeText(r.origin); this.toast('コピーしました', 'good'); } catch (e) { /* */ } });
+          } else if (r.reason === 'file') {
+            vvStatus('⚠ ファイルを直接開いた状態（file://）ではVOICEVOXにつなげません。GitHub Pagesのアドレスか、ローカルサーバー（http://localhost:8000 など）で開いてください。', 'warn');
+          } else {
+            vvStatus('❌ VOICEVOXに接続できません。次を確認してください：<br>① VOICEVOXのアプリが起動しているか<br>② ブラウザに「ローカルネットワークへのアクセス」の許可を求められたら「許可」したか（アドレスバー左のアイコンから変更できます）<br>③ 接続先が ' + esc('http://127.0.0.1:50021') + ' になっているか', 'err');
+          }
+        });
+      };
+      $('#vv-test').addEventListener('click', () => { RRG.audio.unlock(); runTest(); });
+      $('#vv-speaker').addEventListener('change', (e) => {
+        const o = e.target.selectedOptions[0];
+        s.vvSpeaker = Number(o.value); s.vvSpeakerLabel = o.dataset.label; s.vvChar = o.dataset.char;
+        g.persist(); VV.configure(s);
+        RRG.audio.unlock();
+        RRG.audio.speak(/ずんだもん/.test(s.vvChar) ? 'この声で実況するのだ。よろしくなのだ。' : 'この声で実況します。よろしくお願いします。', 1, { force: true });
+      });
+      $('#vv-sample').addEventListener('click', () => {
+        RRG.audio.unlock();
+        if (!VV.usable()) { this.toast(s.vvOn ? '先に接続テストをしてください' : 'VOICEVOXの声を「オン」にしてください', 'err'); return; }
+        RRG.audio.speak('5番、ミッドナイトルーン。中団から末脚を伸ばす差し馬です。落ち着きがあって、好気配です。', 1, { force: true });
+      });
+      if (VV.speakers.length) { fillSpeakers(); if (VV.ready) vvStatus('✅ 接続済み', 'ok'); }
+      else if (s.vvOn) runTest();
+      $('#st-voicename').addEventListener('change', (e) => {
+        s.voiceName = e.target.value;
+        RRG.audio.setVolumes(s); g.persist();
+        RRG.audio.unlock();
+        RRG.audio.speak('この声で実況します。', 1, { force: true });
       });
       $('#st-fixed').addEventListener('click', () => {
         RRG.audio.unlock();
@@ -6582,6 +7077,11 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
     const RRG = window.RRG;
     const save = RRG.game.init();
     RRG.audio.setVolumes(save.settings);
+    // VOICEVOX: 前回オンにしていれば起動時に接続を確認（失敗しても内蔵音声で続行）
+    RRG.voicevox.configure(save.settings);
+    if (save.settings.vvOn) RRG.voicevox.test().then((r) => { if (!r.ok) RRG.ui.toast('VOICEVOXに接続できないため、端末の声で実況します', 'err', 4500); });
+    let vvWarned = 0;
+    RRG.audio.onVVFail = () => { if (Date.now() - vvWarned > 60000) { vvWarned = Date.now(); RRG.ui.toast('VOICEVOXの声を作れなかったため、しばらく端末の声で実況します', 'err', 4000); } };
     RRG.ui.init();
     // 最初の操作で音声を有効化（ブラウザの自動再生制限対策）
     const unlock = () => { RRG.audio.unlock(); RRG.audio.setVolumes(RRG.game.save.settings); if (RRG.ui.cur === 'menu') RRG.audio.bgmStart(); };
@@ -6614,6 +7114,13 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
       else if (e.key === 'c' || e.key === 'C') v.cycleCamera();
       else if (e.key === 'f' || e.key === 'F') v.cycleSpeed();
     });
+    // 選んだ声が再生できなかったときは、自動で別の声に切り替えて知らせる
+    const warned = {};
+    RRG.audio.onVoiceFail = (name, why) => {
+      if (warned[name]) return;
+      warned[name] = true;
+      RRG.ui.toast('「' + name.replace(/^Microsoft /, '').replace(/ - .*$/, '') + '」の声は再生できなかったため、別の声で読み上げます' + (/online/.test(why || '') ? '（ネット接続の音声）' : ''), 'err', 5000);
+    };
     window.RRG_READY = true;
   } catch (e) {
     console.error(e);
