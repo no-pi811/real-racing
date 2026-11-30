@@ -550,6 +550,8 @@ h2.sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(9
 .vv-copy code { background: rgba(0,0,0,.4); padding: 4px 8px; border-radius: 6px; color: #fff; word-break: break-all; }
 .rv-credit { position: absolute; right: 10px; top: 46px; font-size: 10px; color: rgba(255,255,255,.75); text-shadow: 0 1px 2px #000; pointer-events: none; }
 
+.vv-diag { margin-top: 6px; } .vv-diag code { display: block; white-space: pre-wrap; word-break: break-all; background: rgba(0,0,0,.4); padding: 6px 8px; border-radius: 6px; color: #ddd; font-size: 11px; margin-top: 4px; }
+
 </style>
 </head>
 <body>
@@ -2929,8 +2931,21 @@ h2.sec::after { content: ""; flex: 1; height: 1px; background: linear-gradient(9
         const r = await this.fetchT(this.host + '/version', {}, 5000);
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const ver = (await r.text()).replace(/"/g, '');
-        const sp = await (await this.fetchT(this.host + '/speakers', {}, 8000)).json();
-        this.speakers = sp.map((c) => ({ name: c.name, styles: (c.styles || []).filter((st) => !st.type || st.type === 'talk').map((st) => ({ name: st.name, id: st.id })) })).filter((c) => c.styles.length);
+        const spRes = await this.fetchT(this.host + '/speakers', {}, 15000);
+        const raw = await spRes.text();
+        this.rawSpeakers = raw.slice(0, 400);
+        let sp = [];
+        try { sp = JSON.parse(raw); } catch (e) { sp = []; }
+        // 形式の違いに強く: 配列でなければ中の配列を探す
+        if (!Array.isArray(sp)) sp = (sp && (sp.speakers || sp.data || Object.values(sp).find(Array.isArray))) || [];
+        const SING = /sing|frame_decode/i; // 歌唱用のスタイルは除く（話す声だけ）
+        const parse = (useFilter) => sp.map((c) => ({
+          name: c.name || c.speaker_name || '不明',
+          styles: (c.styles || []).filter((st) => st && st.id != null && (!useFilter || !SING.test(String(st.type || '')))).map((st) => ({ name: st.name || ('ID' + st.id), id: Number(st.id) })),
+        })).filter((c) => c.styles.length);
+        this.speakers = parse(true);
+        if (!this.speakers.length) this.speakers = parse(false);
+        this.speakerRawCount = sp.length;
         this.ready = true;
         this.downUntil = 0;
         return { ok: true, version: ver, speakers: this.speakers };
@@ -5984,7 +5999,7 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
         '<button class="menu-card" id="mn-stats"><div class="ic">📊</div><div><b>戦績・収支</b><span>' + st.races + 'レース / 通算 <span class="' + (profit >= 0 ? 'plus' : 'minus') + '">' + signed(profit) + '</span></span></div></button>' +
         '<button class="menu-card" id="mn-settings"><div class="ic">⚙️</div><div><b>設定・サウンド</b><span>音量・画質・カメラ・データ管理</span></div></button>' +
         '</div>' +
-        '<p class="disclaimer">本作の馬券・オッズ・コインはすべてゲーム内の仮想のものです。現金や景品との交換、換金、課金はできません。<br>登場する馬・騎手・競馬場・勝負服はすべて架空です。</p></div>';
+        '<p class="disclaimer">本作の馬券・オッズ・コインはすべてゲーム内の仮想のものです。現金や景品との交換、換金、課金はできません。<br>登場する馬・騎手・競馬場・勝負服はすべて架空です。' + (s.settings.vvOn && s.settings.vvChar ? '<br>実況音声：VOICEVOX:' + esc(s.settings.vvChar) : '') + '</p></div>';
       const on = (id, f) => { const e = $('#' + id); if (e) e.addEventListener('click', () => { RRG.audio.unlock(); RRG.audio.click(); f(); }); };
       on('mn-race', () => this.renderVenue(true));
       on('mn-venue', () => this.renderVenue(false));
@@ -6908,7 +6923,7 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
         '<div id="vv-status" class="vv-status small"></div>' +
         '<div class="set-row"><label>キャラクター</label><select id="vv-speaker" class="set-select"><option value="">（接続テスト後に選べます）</option></select><button class="btn btn-sm" id="vv-sample">試しに聞く</button></div>' +
         '<div class="set-row"><label>話す速さ</label>' + seg('vvSpeed', [['1', 'ゆっくり'], ['1.1', 'ふつう'], ['1.25', '速い']]) + '</div>' +
-        (s.vvChar ? '<div class="small muted">クレジット：VOICEVOX:' + esc(s.vvChar) + '</div>' : '') + '</div>' +
+        '<div class="small muted" id="vv-credit">' + (s.vvChar ? 'クレジット表記：VOICEVOX:' + esc(s.vvChar) + '（観戦画面の右上・メニュー下部に表示されます）' : '') + '</div></div>' +
         '<div class="set-row"><label>実況の声<div class="small muted" style="font-weight:400">端末に入っている日本語音声から選べます。★は自然に聞こえやすい高品質な声です</div></label><select id="st-voicename" class="set-select"></select></div>' +
         '<div class="set-row"><label>実況の話す速さ</label>' + seg('voiceRate', [['0.9', 'ゆっくり'], ['1', 'ふつう'], ['1.15', '速い']]) + '<button class="btn btn-sm" id="st-voicetest">試しに聞く</button></div>' +
         '<div class="set-row"><label>出走馬紹介<div class="small muted" style="font-weight:400">レース前に1頭ずつ名前・脚質・気配を紹介（画面タップでスキップ）</div></label>' + seg('intro', [[true, 'オン'], [false, 'オフ']]) + '</div>' +
@@ -6967,7 +6982,16 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
         g.persist(); VV.configure(s);
         vvStatus('接続しています…');
         VV.test().then((r) => {
-          if (r.ok) {
+          if (r.ok && !r.speakers.length) {
+            // 一覧が空のとき: 代表的なIDを手入力で使えるようにし、原因調査用の情報を表示
+            vvStatus('⚠ 接続はできましたが、キャラクター一覧を読み取れませんでした（受信' + (VV.speakerRawCount || 0) + '件）。<br>下の「ID指定」でキャラクターを選べます。VOICEVOXの起動直後は一覧の準備に時間がかかることがあるので、少し待ってからもう一度「接続テスト」も試してください。' +
+              '<details class="vv-diag"><summary>調査用の情報（このまま送ってください）</summary><code>' + esc(VV.rawSpeakers || '(空)') + '</code></details>', 'warn');
+            VV.speakers = [{ name: 'ずんだもん', styles: [{ name: 'ノーマル', id: 3 }, { name: 'あまあま', id: 1 }, { name: 'ツンツン', id: 7 }, { name: 'セクシー', id: 5 }] },
+              { name: '四国めたん', styles: [{ name: 'ノーマル', id: 2 }, { name: 'あまあま', id: 0 }, { name: 'ツンツン', id: 6 }, { name: 'セクシー', id: 4 }] }];
+            fillSpeakers();
+            const sel = $('#vv-speaker');
+            [...sel.options].forEach((o) => { o.textContent = o.textContent + '（ID指定 ' + o.value + '）'; });
+          } else if (r.ok) {
             vvStatus('✅ 接続できました（VOICEVOX ' + esc(r.version) + '・' + r.speakers.length + 'キャラクター）', 'ok');
             fillSpeakers();
           } else if (r.reason === 'cors') {
@@ -6985,6 +7009,7 @@ void main(){ float t = clamp((v_y - u_h) / (1.6), 0.0, 1.0); vec3 c = mix(u_hor,
         const o = e.target.selectedOptions[0];
         s.vvSpeaker = Number(o.value); s.vvSpeakerLabel = o.dataset.label; s.vvChar = o.dataset.char;
         g.persist(); VV.configure(s);
+        $('#vv-credit').textContent = 'クレジット表記：VOICEVOX:' + s.vvChar + '（観戦画面の右上・メニュー下部に表示されます）';
         RRG.audio.unlock();
         RRG.audio.speak(/ずんだもん/.test(s.vvChar) ? 'この声で実況するのだ。よろしくなのだ。' : 'この声で実況します。よろしくお願いします。', 1, { force: true });
       });
